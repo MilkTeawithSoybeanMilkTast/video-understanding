@@ -24,7 +24,7 @@ A Claude Code / Claudian skill that turns any video link or local media file int
 
 ```bash
 # 1. 克隆到 skills 目录
-git clone <your-repo-url> ~/.claude/skills/video-understanding
+git clone https://github.com/MilkTeawithSoybeanMilkTast/video-understanding.git ~/.claude/skills/video-understanding
 
 # 2. 检查依赖 + 配 key
 bash ~/.claude/skills/video-understanding/scripts/setup.sh
