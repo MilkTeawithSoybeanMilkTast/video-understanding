@@ -1,0 +1,97 @@
+#!/usr/bin/env python3
+"""
+zhipu-asr — transcribe any audio/video file via Zhipu GLM-ASR-2512.
+
+GLM-ASR-2512 hard limit per call: file <=25MB, duration <=30s.
+So this script splits the input into 28s mono 16kHz wav chunks with ffmpeg,
+transcribes each in parallel (default 4 workers), and concatenates in order.
+
+Usage:  zhipu-asr <audio_or_video_file>            # transcript to stdout
+Env:    ZHIPU_KEY_FILE     key file (default ~/.config/zhipu-asr/key)
+        ZHIPU_ASR_WORKERS  parallelism (default 4)
+        ZHIPU_ASR_CHUNK_SEC chunk seconds (default 28, keep <=30)
+"""
+import sys, os, json, glob, tempfile, shutil, subprocess, concurrent.futures
+
+# Make ffmpeg/curl findable regardless of the caller's PATH
+os.environ["PATH"] = os.path.expanduser("~/.local/bin:/opt/homebrew/bin:/usr/local/bin:") + os.environ.get("PATH", "")
+
+KEY_FILE  = os.environ.get("ZHIPU_KEY_FILE", os.path.expanduser("~/.config/zhipu-asr/key"))
+ENDPOINT  = "https://open.bigmodel.cn/api/paas/v4/audio/transcriptions"
+MODEL     = "glm-asr-2512"
+CHUNK_SEC = int(os.environ.get("ZHIPU_ASR_CHUNK_SEC", "28"))
+WORKERS   = int(os.environ.get("ZHIPU_ASR_WORKERS", "4"))
+
+
+def die(msg, code=1):
+    print(msg, file=sys.stderr); sys.exit(code)
+
+
+def read_key():
+    try:
+        with open(KEY_FILE) as f:
+            k = f.read().strip()
+    except OSError:
+        die(f"ERROR: key file not found at {KEY_FILE}. Run the skill's scripts/setup.sh.")
+    if not k:
+        die(f"ERROR: key file empty: {KEY_FILE}")
+    return k
+
+
+def split_chunks(inp, outdir):
+    pat = os.path.join(outdir, "chunk_%04d.wav")
+    subprocess.run(
+        ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+         "-i", inp, "-vn", "-ac", "1", "-ar", "16000",
+         "-f", "segment", "-segment_time", str(CHUNK_SEC), pat],
+        check=True,
+    )
+    chunks = sorted(glob.glob(os.path.join(outdir, "chunk_*.wav")))
+    if not chunks:
+        die("ERROR: ffmpeg produced no chunks. Is the input a valid media file?")
+    return chunks
+
+
+def transcribe(path, key):
+    r = subprocess.run(
+        ["curl", "-sS", "--max-time", "120", "--request", "POST", ENDPOINT,
+         "--header", f"Authorization: Bearer {key}",
+         "--form", f"model={MODEL}",
+         "--form", f"file=@{path}"],
+        capture_output=True, text=True,
+    )
+    try:
+        data = json.loads(r.stdout)
+        text = data.get("text", "")
+        if text:
+            return text.strip()
+        if "1113" in r.stdout or "余额" in r.stdout:
+            die("ERROR: Zhipu ASR balance insufficient (error 1113). Recharge at https://bigmodel.cn "
+                "— GLM-ASR is billed separately from the coding-plan.")
+        print(f"[warn] {os.path.basename(path)} no text field: {r.stdout[:300]}", file=sys.stderr)
+        return ""
+    except json.JSONDecodeError:
+        print(f"[warn] {os.path.basename(path)} non-JSON response: {r.stdout[:300]}", file=sys.stderr)
+        return ""
+
+
+def main():
+    if len(sys.argv) < 2:
+        die("usage: zhipu-asr <audio_or_video_file>")
+    inp = sys.argv[1]
+    if not os.path.isfile(inp):
+        die(f"ERROR: file not found: {inp}")
+    key = read_key()
+    tmp = tempfile.mkdtemp(prefix="zhipu-asr-")
+    try:
+        chunks = split_chunks(inp, tmp)
+        print(f"[info] split into {len(chunks)} chunk(s) (<= {CHUNK_SEC}s each), {WORKERS}-way parallel...", file=sys.stderr)
+        with concurrent.futures.ThreadPoolExecutor(max_workers=WORKERS) as ex:
+            texts = list(ex.map(lambda p: transcribe(p, key), chunks))
+        sys.stdout.write("".join(texts).strip() + "\n")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    main()
