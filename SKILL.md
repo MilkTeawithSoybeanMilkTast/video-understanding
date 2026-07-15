@@ -36,12 +36,31 @@ Reports yt-dlp, ffmpeg, and the Zhipu ASR key (`~/.config/zhipu-asr/key`). If mi
    ```
    Add `--asr` to skip subtitles and force transcription (when auto-captions are garbage). For long videos this takes a bit — tell the user what's happening.
 2. **Get the title** (URL only): `yt-dlp --print "%(title)s" "<url>"`. For a local file, use the filename without extension. Also grab duration/uploader if you want them in the header.
-3. **Write the note** per the Output spec below. The file is the deliverable — give the user the path when done. A short confirmation in chat is fine; don't dump the whole doc into chat.
+3. **Ask user if they want to save as a markdown document** — Before writing the note, ALWAYS ask: "是否需要将这个视频解析沉淀成 Markdown 文档保存？(y/n)"
+   - If user answers "y" or "yes": proceed to step 4
+   - If user answers "n" or "no": just summarize the content in chat without creating a file
+   - If user wants a temporary look only, this is the exit point — no file created
+4. **If user confirmed saving, ask for category** — Ask: "请选择文档分类：
+   - 1: 知识类（需要学习的知识点、技术内容）
+   - 2: 其他/通用类（演讲、趋势、杂项等）
+   (直接输入数字或类别名称)"
+5. **Write the note** per the Output spec below, using the category folder. The file is the deliverable — give the user the path when done. A short confirmation in chat is fine; don't dump the whole doc into chat.
 
 ## Output — write a digestible Markdown note
 
-**Location:** a `视频解析/` folder in the current working directory (in Claudian this is the Obsidian vault root). **Create the folder if it doesn't exist.**
-**Filename:** the video title, sanitized (strip `/ \ : * ? " < > |`), + `.md`. So: `视频解析/<safe-title>.md`.
+**Location:** a `视频解析/` folder in the current working directory (in Claudian this is the Obsidian vault root), with **two subdirectories by category**:
+- `视频解析/知识/` — for technical knowledge, concepts, interview prep, tutorials
+- `视频解析/其他/` — for talks, trends, general content, misc
+
+**Create the category folder if it doesn't exist.**
+
+**Filename:** the video title, sanitized (strip `/ \ : * ? " < > |`), + `.md`. So: `视频解析/<category>/<safe-title>.md`.
+
+**Example paths:**
+- `视频解析/知识/React性能优化原理.md`
+- `视频解析/知识/常见排序算法详解.md`
+- `视频解析/其他/TED-演讲-人工智能的未来.md`
+- `视频解析/其他/2024前端技术趋势.md`
 
 ### Required document structure
 
